@@ -59,7 +59,7 @@ def deploy(s, recreate_db=False):
            "-v", "ghost-qnap-content:/var/lib/ghost/content", "ghost:6-alpine")
     for _ in range(120):
         ready = run('exec', 'ghost-qnap-app', 'node', '-e',
-                    "fetch('http://127.0.0.1:2368/').then(()=>process.exit(0)).catch(()=>process.exit(1))", check=False)
+                    "fetch('http://127.0.0.1:2368/', {redirect:'manual',signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.status<400?0:1)).catch(()=>process.exit(1))", check=False)
         if ready.returncode == 0:
             return
         time.sleep(2)
@@ -88,7 +88,7 @@ def auth():
             return Response('Zuerst einrichten / Complete setup first', 403)
         return None
     a = request.authorization
-    if not a or not hmac.compare_digest(a.password, s["manager_password"]):
+    if not a or not hmac.compare_digest((a.password or '').encode(), s["manager_password"].encode()):
         return Response("Anmeldung erforderlich", 401, {"WWW-Authenticate": 'Basic realm="Ghost QNAP Manager"'})
 
 @app.teardown_request

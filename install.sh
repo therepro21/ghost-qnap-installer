@@ -16,14 +16,20 @@ if [ ! -d "$PROJECT_DIR/.git" ]; then
   git clone "$REPO_URL" "$PROJECT_DIR"
 fi
 cd "$PROJECT_DIR"
+umask 077
+if [ -f .env ]; then
+  echo "Vorhandene Konfiguration wird verwendet / Using existing configuration"
+  docker compose up -d --build
+  exit 0
+fi
 [ -f .env ] || cp .env.example .env
 
 rand() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 sed -i "s|^DATA_DIR=.*|DATA_DIR=/share/Container/ghost-qnap|" .env
-sed -i "0,/^DB_PASSWORD=CHANGE_ME/s//DB_PASSWORD=$(rand)/" .env
-sed -i "0,/^DB_ROOT_PASSWORD=CHANGE_ME/s//DB_ROOT_PASSWORD=$(rand)/" .env
+sed -i "s/^DB_PASSWORD=CHANGE_ME$/DB_PASSWORD=$(rand)/" .env
+sed -i "s/^DB_ROOT_PASSWORD=CHANGE_ME$/DB_ROOT_PASSWORD=$(rand)/" .env
 manager_password="$(rand)"
-sed -i "0,/^MANAGER_PASSWORD=CHANGE_ME/s//MANAGER_PASSWORD=$manager_password/" .env
+sed -i "s/^MANAGER_PASSWORD=CHANGE_ME$/MANAGER_PASSWORD=$manager_password/" .env
 
 echo "Ghost URL (z. B. http://192.168.1.100:2368):"
 read -r ghost_url

@@ -12,19 +12,31 @@ case "$cmd" in
     docker compose up -d --force-recreate
     ;;
   backup)
+    umask 077
     mkdir -p backups
     stamp="$(date +%Y%m%d-%H%M%S)"
-    . ./.env
-    docker compose exec -T db mysqldump -uroot -p"$DB_ROOT_PASSWORD" --single-transaction ghost | gzip > "backups/ghost-$stamp.sql.gz"
-    tar -czf "backups/content-$stamp.tar.gz" -C "$DATA_DIR" ghost
+    tmp=$(mktemp -d "backups/.pending-XXXXXX")
+    trap 'rm -f "$tmp/db.sql" "$tmp/db.sql.gz" "$tmp/content.tar.gz"; rmdir "$tmp"' EXIT
+    stamp="$stamp-${tmp##*-}"
+    docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --no-tablespaces ghost' > "$tmp/db.sql"
+    test -s "$tmp/db.sql"
+    gzip "$tmp/db.sql"
+    data_dir=$(sed -n 's/^DATA_DIR=//p' .env)
+    test -n "$data_dir"
+    tar -czf "$tmp/content.tar.gz" -C "$data_dir" ghost
+    mv "$tmp/content.tar.gz" "backups/content-$stamp.tar.gz"
+    mv "$tmp/db.sql.gz" "backups/ghost-$stamp.sql.gz"
     echo "Backup: backups/*-$stamp.*"
     ;;
   restore)
     [ "${2:-}" ] && [ "${3:-}" ] || { echo "Verwendung: ./ghostctl restore backups/ghost-DATUM.sql.gz backups/content-DATUM.tar.gz"; exit 2; }
-    . ./.env
+    gzip -t "$2"
+    tar -tzf "$3" >/dev/null
+    data_dir=$(sed -n 's/^DATA_DIR=//p' .env)
+    test -d "$data_dir/ghost"
     docker compose stop ghost
-    gzip -dc "$2" | docker compose exec -T db mysql -uroot -p"$DB_ROOT_PASSWORD" ghost
-    tar -xzf "$3" -C "$DATA_DIR"
+    gzip -dc "$2" | docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot ghost'
+    tar -xzf "$3" -C "$data_dir"
     docker compose start ghost
     ;;
   domain)
